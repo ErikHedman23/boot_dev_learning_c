@@ -35,6 +35,7 @@ typedef union SnekObjectData {
 struct SnekObject {
   snek_object_kind_t kind;
   snek_object_data_t data;
+  int refcount;
 };
 
 snek_object_t *new_snek_integer(int value);
@@ -48,4 +49,8 @@ bool snek_array_set(snek_object_t *snek_obj, size_t index,
 snek_object_t *snek_array_get(snek_object_t *snek_obj, size_t index);
 int snek_length(snek_object_t *obj);
 snek_object_t *snek_add(snek_object_t *a, snek_object_t *b);
+snek_object_t *_new_snek_object(void);
+void refcount_inc(snek_object_t *obj);
+void refcount_dec(snek_object_t *obj);
+void refcount_free(snek_object_t *obj);
 const char *get_kind_name(snek_object_kind_t current_kind);

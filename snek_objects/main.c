@@ -1,5 +1,6 @@
 #include "snek_object.h"
 #include <_string.h>
+#include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -136,6 +137,11 @@ snek_object_t *new_snek_vector3(snek_object_t *x, snek_object_t *y,
   // Assign the type (kind), and pass in the data to the v_vector3 type:
   snek_object->kind = VECTOR3;
   snek_object->data.v_vector3 = (snek_vector_t){.x = x, .y = y, .z = z};
+
+  refcount_inc(snek_object->data.v_vector3.x);
+  refcount_inc(snek_object->data.v_vector3.y);
+  refcount_inc(snek_object->data.v_vector3.z);
+
   return snek_object;
 }
 
@@ -173,7 +179,11 @@ bool snek_array_set(snek_object_t *snek_obj, size_t index,
     return false;
   }
 
+  if (snek_obj->data.v_array.elements[index] != NULL) {
+    refcount_dec(snek_obj->data.v_array.elements[index]);
+  }
   snek_obj->data.v_array.elements[index] = value;
+  refcount_inc(value);
   return true;
 }
 
@@ -260,23 +270,91 @@ snek_object_t *snek_add(snek_object_t *a, snek_object_t *b) {
                          snek_add(a->data.v_vector3.z, b->data.v_vector3.z));
     return snek_vec3;
   case ARRAY:
-    if (b->kind != ARRAY) {
+    switch (b->kind) {
+    case ARRAY:
+      size_t a_len = (size_t)snek_length(a);
+      size_t b_len = (size_t)snek_length(b);
+      size_t length = a_len + b_len;
+
+      snek_object_t *array = new_snek_array(length);
+
+      for (size_t i = 0; i < a_len; i++) {
+        snek_array_set(array, i, snek_array_get(a, i));
+      }
+
+      for (size_t i = 0; i < b_len; i++) {
+        snek_array_set(array, i + a_len, snek_array_get(b, i));
+      }
+      return array;
+    default:
       return NULL;
     }
-    snek_object_t *snek_array =
-        new_snek_array(a->data.v_array.size + b->data.v_array.size);
-    for (int i = 0; i < a->data.v_array.size; i++) {
-      snek_array->data.v_array.elements[i] = a->data.v_array.elements[i];
-    }
-    for (int i = 0; i < b->data.v_array.size; i++) {
-      snek_array->data.v_array.elements[i] = b->data.v_array.elements[i];
-    }
-
-    return snek_array;
-
   default:
     return NULL;
   }
+}
+
+snek_object_t *_new_snek_object(void) {
+  snek_object_t *snek_object = calloc(1, sizeof(snek_object_t));
+  if (snek_object == NULL) {
+    return NULL;
+  }
+
+  snek_object->refcount = 1;
+  return snek_object;
+}
+
+void refcount_inc(snek_object_t *obj) {
+  if (obj == NULL) {
+    return;
+  }
+
+  obj->refcount++;
+}
+
+void refcount_dec(snek_object_t *obj) {
+  if (obj == NULL) {
+    return;
+  }
+  if (obj->refcount == 0) {
+    refcount_free(obj);
+    return;
+  }
+
+  // Decrement the refcount:
+  --obj->refcount;
+
+  if (obj->refcount == 0) {
+    refcount_free(obj);
+    return;
+  }
+  return;
+}
+
+void refcount_free(snek_object_t *obj) {
+  switch (obj->kind) {
+  case INTEGER:
+  case FLOAT:
+    break;
+  case STRING:
+    free(obj->data.v_string);
+    break;
+  case VECTOR3:
+    refcount_dec(obj->data.v_vector3.x);
+    refcount_dec(obj->data.v_vector3.y);
+    refcount_dec(obj->data.v_vector3.z);
+    break;
+  case ARRAY:
+    for (int i = 0; i < obj->data.v_array.size - 1; i++) {
+      refcount_dec(obj->data.v_array.elements[i]);
+    }
+    free(obj->data.v_array.elements);
+  default:
+    assert(false);
+    break;
+  }
+
+  free(obj);
 }
 
 const char *get_kind_name(snek_object_kind_t current_kind) {
