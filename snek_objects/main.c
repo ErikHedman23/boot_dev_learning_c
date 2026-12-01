@@ -349,6 +349,7 @@ void refcount_free(snek_object_t *obj) {
       refcount_dec(obj->data.v_array.elements[i]);
     }
     free(obj->data.v_array.elements);
+    break;
   default:
     assert(false);
     break;
